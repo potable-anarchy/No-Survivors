@@ -2,15 +2,77 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#101427" />
+  <link rel="icon" href="./assets/tiles/item_timeup.png" />
   <title>No Survivors</title>
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
-    canvas { display: block; }
+    :root { color-scheme: dark; --ink: #101427; --gold: #ffbf48; --cream: #fff2d4; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0; position: fixed; inset: 0; display: grid; place-items: center;
+      background: var(--ink); color: var(--cream); font: 16px/1.5 monospace;
+      overflow: hidden; overscroll-behavior: none;
+    }
+    #game {
+      display: block; position: absolute; image-rendering: pixelated; touch-action: none;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    #game.playing { cursor: none; }
+    #status { position: relative; padding: 24px; max-width: 44ch; text-align: center; }
+    #status strong { color: var(--gold); letter-spacing: 0.15em; }
+    #status a { color: var(--gold); margin: 0 8px; }
+    #notice {
+      position: absolute; background: var(--ink); padding: 8px 12px; text-align: center;
+      bottom: 12%; pointer-events: none;
+    }
+    #touch {
+      --radius: clamp(36px, 11vmin, 56px);
+      position: absolute; inset: 0; pointer-events: none; color: var(--cream);
+    }
+    .stick, .stick i {
+      position: absolute; border-radius: 50%; background: #10142752;
+      border: 2px solid #fff2d4ad; box-shadow: 0 0 0 1px #10142766;
+    }
+    .stick {
+      width: calc(2 * var(--radius)); aspect-ratio: 1;
+      bottom: calc(20px + env(safe-area-inset-bottom));
+    }
+    #move { left: calc(16px + env(safe-area-inset-left)); }
+    #aim { right: calc(16px + env(safe-area-inset-right)); }
+    .stick i { inset: 30%; background: #fff2d44d; }
+    #aim i { border-color: var(--gold); background: #ffbf484d; }
+    #commands {
+      position: absolute; display: flex; gap: 6px; left: 50%; transform: translateX(-50%);
+      bottom: calc(12px + env(safe-area-inset-bottom));
+    }
+    #commands button {
+      width: 42px; height: 42px; padding: 10px; border: 1px solid #fff2d488;
+      background: #101427b3; color: var(--cream); pointer-events: auto; touch-action: none;
+    }
+    #commands button:active { color: var(--gold); }
+    #commands svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.5; }
   </style>
 </head>
 <body>
-  <script type="module" src="/src/main.ts"></script>
+  <canvas id="game" aria-label="No Survivors. Move with WASD or arrow keys. Aim and fire with the mouse. On touch screens drag on the left to move and on the right to fire." hidden></canvas>
+  <div id="status" role="status">
+    <strong>NO SURVIVORS</strong>
+    <p id="message">Loading…</p>
+    <div id="recovery" hidden><a href="./">Main menu</a><a href="./editor.html">Level editor</a></div>
+    <noscript>JavaScript and WebAssembly are required to play.</noscript>
+  </div>
+  <div id="notice" role="status" hidden></div>
+  <div id="touch" hidden>
+    <div id="move" class="stick"><i></i></div>
+    <div id="aim" class="stick"><i></i></div>
+    <div id="commands">
+      <button id="pause" aria-label="Pause"><svg viewBox="0 0 20 20"><path d="M6 3v14M14 3v14"/></svg></button>
+      <button id="retry" aria-label="Restart level"><svg viewBox="0 0 20 20"><path d="M3 9a7 7 0 1 1 1 5M3 3v6h6"/></svg></button>
+      <button id="menu" aria-label="Main menu"><svg viewBox="0 0 20 20"><path d="M2 4h16M2 10h16M2 16h16"/></svg></button>
+    </div>
+  </div>
+  <script type="module" src="./src/web.ts"></script>
 </body>
 </html>

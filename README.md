@@ -1,5 +1,75 @@
 # **No Survivors**  
-**DESIGN DOCUMENT**  
+
+## Play No Survivors
+
+The desktop game and web app use one Rust simulation and pixel renderer. Both include the six original maps, artwork and 16 sound effects. The design document below describes the wider concept, including features beyond the playable Fusion prototype.
+
+### Desktop
+
+Use a current stable Rust toolchain and Python 3.9 or later. On Debian or Ubuntu, install `libasound2-dev` for native audio. Run from the repository root.
+
+```sh
+cargo run --release --locked
+```
+
+On macOS, `./tools/package-mac.sh` packages the release build as `target/No Survivors.app`. You can move the app anywhere and play offline. The signature is local and ad hoc.
+
+You can also open an original Fusion level or a JSON export from the web editor.
+
+```sh
+cargo run --release --locked -- "levels/Tutorial Level.arr"
+cargo run --release --locked -- "browser/public/assets/levels/hotel.json"
+```
+
+### Web app and editor
+
+Use Node 20 or later alongside Rust and Python.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cd browser
+npm ci
+npm run dev
+```
+
+Open **Level Editor**, choose a map and click **Load**. **Test** opens the current layout in a separate game tab without changing any files. **Export** downloads a JSON file. **Save** is available on the development server and overwrites the selected browser JSON. It leaves the original `.arr` untouched.
+
+Run `npm run wasm` and refresh after changing Rust or saving a map to update the embedded browser levels. Use `npm run build` to produce the static site in `browser/dist/` and `npm run preview` to serve it. The earlier Phaser version remains available at `phaser.html`.
+
+### Controls and goals
+
+| Action | Input |
+| --- | --- |
+| Pick a mission | Click, or use ↑ and ↓ then Enter |
+| Move | WASD or arrow keys |
+| Aim and fire | Mouse and left click. Release to recharge |
+| Pause or resume | P |
+| Restart or return to menu | R or Esc |
+| Mute or toggle fullscreen | M or F |
+
+On a touch screen, drag on the left to move and on the right to aim and fire. Tap the on-screen buttons to pause, retry or leave.
+
+Follow the signs to finish the tutorial. In Alley, Hotel, Maze and Diner, clear the guards before time runs out. Big Run has no guards in its original array and runs as timed practice. The port adds a completion screen for combat and training. A time pickup adds 15 seconds, following the tutorial text. Hotel's three unpaired teleporter labels have no destinations in the source and remain inactive.
+
+### Sources and verification
+
+- `source/NoSurvivors.mfa` contains the original Fusion project. The build reads `editor/GameOffEditor.dat` with `tools/extract_game.py` to recover the playable graphics, hot spots, animation references and audio. The web editor also supplies its tree sprite.
+- Native builds read the bundled `levels/*.arr` arrays. WebAssembly embeds the smaller JSON exports. The parity test compares every placement, rotation and text field. Running `python3 tools/convert_levels.py` regenerates all six JSON files and replaces edits, so export custom work first.
+- Gameplay advances at 60 ticks per second. Movement, collision and guard routing are Rust implementations of Fusion behavior. The original editor and Windows release are described in the design document below.
+
+From the repository root, run the following checks after installing the web dependencies and Rust target.
+
+```sh
+cargo test --locked
+python3 -B -m unittest discover -s tools -p 'test_*.py'
+npm --prefix browser test
+npm --prefix browser run build
+```
+
+---
+
+## Original design document
+
 *Created By:*
 - Ryan Elwood
 - Brad Dougherty
@@ -37,7 +107,7 @@ To run the game:
 
 *Note: The game is still in pre-alpha, and the final client is not yet ready. Stay tuned for updates!*
 
-For detailed gameplay instructions, consult the **[Game Manual](Game_Manual.pdf)**.
+For detailed gameplay instructions, consult the **[Game Manual](Game%20Manual.pdf)**.
 
 ---
 

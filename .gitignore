@@ -5,3 +5,6 @@ dist/
 .DS_Store
 browser/public/assets/tiles/extracted/
 browser/public/assets/tiles/tile_mapping.json
+
+/target/
+/browser/public/game.wasm

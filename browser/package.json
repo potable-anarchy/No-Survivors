@@ -4,7 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "wasm": "node build-game.mjs",
+    "predev": "npm run wasm",
+    "prebuild": "npm run wasm",
     "dev": "vite",
+    "pretest": "npm run wasm",
+    "test": "node --test tests/*.test.cjs",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "convert-levels": "python3 ../tools/convert_levels.py"

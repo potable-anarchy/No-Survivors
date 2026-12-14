@@ -17,6 +17,7 @@ body { background: #111; color: #FCBF49; font-family: monospace; display: flex; 
 }
 
 #sidebar h2 { padding: 8px; font-size: 14px; border-bottom: 1px solid #F77F00; }
+#sidebar h2 a { float: right; color: inherit; font-size: 12px; }
 #sidebar h3 { padding: 6px 8px 2px; font-size: 11px; color: #F77F00; }
 
 #controls {
@@ -36,6 +37,8 @@ body { background: #111; color: #FCBF49; font-family: monospace; display: flex; 
   cursor: pointer;
 }
 #controls button:hover { background: #F77F00; color: #003049; }
+#controls button:disabled { opacity: 0.55; cursor: default; }
+#controls button { flex: 1; padding-inline: 4px; }
 
 #layers {
   padding: 8px;
@@ -91,6 +94,9 @@ body { background: #111; color: #FCBF49; font-family: monospace; display: flex; 
   border: 1px solid #F77F00;
 }
 
+#coords { position: absolute; top: 45px; left: 8px; background: #003049; pointer-events: none; }
+#property { padding: 8px; }
+#property input { width: 100%; }
 #tool-bar {
   position: absolute;
   top: 8px;
@@ -113,14 +119,16 @@ body { background: #111; color: #FCBF49; font-family: monospace; display: flex; 
 <body>
 
 <div id="sidebar">
-  <h2>NO SURVIVORS EDITOR</h2>
+  <h2>NO SURVIVORS EDITOR <a href="./">← GAME</a></h2>
   <div id="controls">
     <select id="level-select"></select>
     <div style="display:flex;gap:4px">
       <button id="btn-load">LOAD</button>
-      <button id="btn-save">SAVE</button>
-      <button id="btn-export">EXPORT</button>
+      <button id="btn-test" disabled>TEST</button>
+      <button id="btn-save" hidden disabled>SAVE</button>
+      <button id="btn-export" disabled>EXPORT</button>
     </div>
+    <output id="loaded-name"></output>
   </div>
   <div id="layers">
     <label><input type="radio" name="layer" value="floors" checked> Floors</label>
@@ -128,7 +136,11 @@ body { background: #111; color: #FCBF49; font-family: monospace; display: flex; 
     <label><input type="radio" name="layer" value="furniture"> Furniture</label>
     <label><input type="radio" name="layer" value="items"> Items</label>
     <label><input type="radio" name="layer" value="enemies"> Enemies</label>
+    <label><input type="radio" name="layer" value="player"> Player start</label>
+    <label><input type="radio" name="layer" value="messages"> Messages</label>
+    <label><input type="radio" name="layer" value="teleporters"> Teleporters</label>
   </div>
+  <label id="property" hidden><span></span> <input id="tile-value"></label>
   <div id="palette"></div>
 </div>
 
@@ -139,10 +151,12 @@ body { background: #111; color: #FCBF49; font-family: monospace; display: flex; 
     <button id="tool-pick">PICK</button>
   </div>
   <canvas id="viewport"></canvas>
-  <div id="status">Ready</div>
+  <div id="status" role="status">Ready</div>
+  <div id="coords"></div>
 </div>
 
 <script type="module">
+import { loadLevel, parseLevel } from "./src/utils/LevelParser.ts";
 const TILE = 16;
 const LEVELS = ['Tutorial Level', 'alley', 'hotel', 'maze2', 'diner', 'Big run'];
 
@@ -172,15 +186,16 @@ const TILE_TYPES = {
     'Tile_Table Top Edge', 'Tile_Table Top Corner',
     'Tile_Table Bottom Edge', 'Tile_Table Bottom L', 'Tile_Table Bottom R',
     'Tile_Piano L', 'Tile_Piano R', 'Tile_Stool',
-    'Tile_Hydrant', 'Tile_Sign', 'Tile_Dummy',
+    'Tile_Hydrant', 'Tile_Sign', 'Tile_Dummy', 'Tile_Timer',
   ],
   items: [
     'Tile_Item_Pistol', 'Tile_Item_Auto Pistol', 'Tile_Item_Rifle',
     'Tile_Item_Shotgun', 'Tile_Item_TimeUp', 'Tile_Item_Key',
   ],
-  enemies: [
-    'Tile_Enemy',
-  ],
+  enemies: ['Tile_Enemy'],
+  player: ['Tile_Player_Start'],
+  messages: ['Tile_Message'],
+  teleporters: ['Tile_Teleporter'],
 };
 
 // Texture map (same as TileSprites.ts)
@@ -195,7 +210,7 @@ const TEX_MAP = {
   'Tile_Floor_Brick': './assets/tiles/floor_brick.png',
   'Tile_Floor_Sidewalk': './assets/tiles/floor_sidewalk.png',
   'Tile_Floor_Shag': './assets/tiles/floor_shag.png',
-  'Tile_Floor_Stairs Down': './assets/tiles/floor_stairs.png',
+  'Tile_Floor_Stairs Down': './assets/tiles/floor_stairs2.png',
   'Tile_Floor_Stairs Up': './assets/tiles/floor_stairs.png',
   'Tile_Floor_Stairs2': './assets/tiles/floor_stairs2.png',
   'Tile_Wall': './assets/tiles/wall.png',
@@ -251,6 +266,10 @@ const TEX_MAP = {
   'Tile_Sign': './assets/tiles/sign.png',
   'Tile_Dummy': './assets/tiles/dummy.png',
   'Tile_Enemy': './assets/sprites/enemy_walk.png',
+  'Tile_Player_Start': './assets/sprites/shooter_walking.png',
+  'Tile_Message': './assets/tiles/sign.png',
+  'Tile_Teleporter': './assets/tiles/teleporter.png',
+  'Tile_Timer': './assets/tiles/timer.png',
 };
 
 // Fallback colors
@@ -269,7 +288,7 @@ let textures = {};
 let camera = { x: 0, y: 0, zoom: 2 };
 let activeLayer = 'floors';
 let activeTool = 'paint';
-let selectedType = null;
+let selectedType = TILE_TYPES.floors[0];
 let isDragging = false;
 let isPanning = false;
 let lastMouse = { x: 0, y: 0 };
@@ -311,61 +330,136 @@ for (const name of LEVELS) {
   levelSelect.appendChild(opt);
 }
 
-// Load level
-async function loadLevel(name) {
-  const resp = await fetch(`./assets/levels/${name}.json`);
-  levelData = await resp.json();
-  // Center camera on level
-  if (levelData.bounds) {
-    const b = levelData.bounds;
-    camera.x = (b.minX + b.maxX) / 2;
-    camera.y = (b.minY + b.maxY) / 2;
-  }
-  status.textContent = `Loaded: ${name} (${levelData.layers.floors.length} floors, ${levelData.layers.walls.length} walls)`;
-  render();
+const saveButton = document.getElementById('btn-save');
+const testButton = document.getElementById('btn-test');
+const exportButton = document.getElementById('btn-export');
+const property = document.getElementById('property');
+const tileValue = document.getElementById('tile-value');
+const valueLabels = {
+  Tile_Message: 'Message text',
+  Tile_Teleporter: 'Pair name',
+  Tile_Timer: 'Time limit (seconds)',
+};
+let loadedName = '';
+let loadRequest;
+let saving = false;
+saveButton.hidden = !import.meta.env.DEV;
+
+function updateButtons() {
+  saveButton.disabled = !loadedName || !!loadRequest || saving;
+  exportButton.disabled = !loadedName || !!loadRequest;
+  testButton.disabled = exportButton.disabled;
 }
 
-document.getElementById('btn-load').onclick = () => loadLevel(levelSelect.value);
-
-// Save level directly to disk via dev server API
-document.getElementById('btn-save').onclick = async () => {
-  if (!levelData) return;
-  status.textContent = 'Saving...';
+async function openLevel(name) {
+  loadRequest?.abort();
+  const request = new AbortController();
+  loadRequest = request;
+  updateButtons();
+  status.textContent = `Loading ${name}…`;
   try {
-    const resp = await fetch('/api/save-level', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: levelSelect.value, data: levelData }),
-    });
-    const result = await resp.json();
-    if (result.ok) {
-      status.textContent = `Saved to ${result.path}`;
-    } else {
-      status.textContent = `Save failed: ${JSON.stringify(result)}`;
-    }
+    const data = await loadLevel(name, request.signal);
+    if (loadRequest !== request) return;
+    levelData = data;
+    loadedName = name;
+    document.getElementById('loaded-name').textContent = `Editing ${name}`;
+    const { minX, maxX, minY, maxY } = data.bounds;
+    camera.x = (minX + maxX) / 2;
+    camera.y = (minY + maxY) / 2;
+    status.textContent = `Loaded ${name}`;
+    render();
   } catch (err) {
-    status.textContent = `Save failed: ${err}`;
+    if (!request.signal.aborted) status.textContent = `Load failed: ${err.message}`;
+  } finally {
+    if (loadRequest === request) {
+      loadRequest = undefined;
+      updateButtons();
+    }
+  }
+}
+
+document.getElementById('btn-load').onclick = () => openLevel(levelSelect.value);
+
+function serializeLevel() {
+  // Bounds are tile centers, including objects placed beyond the original map.
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const objects of Object.values(levelData.layers)) {
+    for (const { x, y } of objects) {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  return parseLevel({ ...levelData, bounds: { minX, minY, maxX, maxY } });
+}
+
+testButton.onclick = () => {
+  if (testButton.disabled) return;
+  let preview;
+  try {
+    const json = JSON.stringify(serializeLevel());
+    preview = window.open('', '_blank');
+    if (!preview) throw new Error('Allow pop-ups to test the level in a new tab.');
+    // Give each test tab its own snapshot. No save or server is required.
+    preview.sessionStorage.setItem('no-survivors:test', json);
+    preview.opener = null;
+    preview.location.replace(new URL('./?test', location.href).href);
+    status.textContent = `Testing ${loadedName} in a new tab`;
+  } catch (err) {
+    preview?.close();
+    status.textContent = `Test failed: ${err.message}`;
   }
 };
 
-// Export (download JSON file)
-document.getElementById('btn-export').onclick = () => {
-  if (!levelData) return;
-  const json = JSON.stringify(levelData);
-  const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${levelSelect.value}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-  status.textContent = 'Downloaded!';
+saveButton.onclick = async () => {
+  if (saveButton.disabled || !import.meta.env.DEV) return;
+  const documentToSave = levelData;
+  saving = true;
+  updateButtons();
+  try {
+    const name = loadedName;
+    const data = serializeLevel();
+    status.textContent = `Saving ${name}…`;
+    const resp = await fetch('/api/save-level', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, data }),
+    });
+    if (!resp.ok) throw new Error(await resp.text());
+    if (documentToSave === levelData && !loadRequest) status.textContent = `Saved ${name}`;
+  } catch (err) {
+    if (documentToSave === levelData && !loadRequest) status.textContent = `Save failed: ${err.message}`;
+  } finally {
+    saving = false;
+    updateButtons();
+  }
+};
+
+exportButton.onclick = () => {
+  if (exportButton.disabled) return;
+  try {
+    const json = JSON.stringify(serializeLevel());
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${loadedName}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    status.textContent = `Exported ${loadedName}`;
+  } catch (err) {
+    status.textContent = `Export failed: ${err.message}`;
+  }
 };
 
 // Layer selection
 document.querySelectorAll('input[name="layer"]').forEach(radio => {
   radio.addEventListener('change', () => {
     activeLayer = radio.value;
+    selectedType = TILE_TYPES[activeLayer][0];
+    tileValue.value = "";
+    rotation = 0;
     buildPalette();
     render();
   });
@@ -384,7 +478,10 @@ for (const tool of ['paint', 'erase', 'pick']) {
 function buildPalette() {
   const container = document.getElementById('palette');
   container.innerHTML = '';
-  const types = TILE_TYPES[activeLayer] || [];
+  const types = TILE_TYPES[activeLayer];
+  const label = valueLabels[selectedType];
+  property.hidden = !label;
+  property.querySelector("span").textContent = label || "";
 
   const section = document.createElement('div');
   section.className = 'palette-section';
@@ -414,6 +511,7 @@ function buildPalette() {
 
     item.appendChild(c);
     item.onclick = () => {
+      if (selectedType !== type) tileValue.value = '';
       selectedType = type;
       activeTool = 'paint';
       document.querySelectorAll('#tool-bar button').forEach(b => b.classList.remove('active'));
@@ -444,8 +542,7 @@ function render() {
   ctx.scale(camera.zoom, camera.zoom);
   ctx.translate(-camera.x, -camera.y);
 
-  const layerOrder = ['floors', 'items', 'furniture', 'walls', 'enemies'];
-  const depthMap = { floors: 0, items: 1, furniture: 2, walls: 3, enemies: 4 };
+  const layerOrder = ['floors', 'items', 'furniture', 'walls', 'messages', 'teleporters', 'enemies', 'player'];
 
   for (const layerName of layerOrder) {
     const objs = levelData.layers[layerName];
@@ -460,7 +557,7 @@ function render() {
 
       ctx.save();
       ctx.translate(obj.x, obj.y);
-      if (rot) ctx.rotate(rot);
+      if (rot) ctx.rotate(-rot);
 
       if (tex) {
         ctx.drawImage(tex, 0, 0, 16, Math.min(tex.height, 16), -8, -8, 16, 16);
@@ -473,35 +570,24 @@ function render() {
     }
   }
 
-  // Draw player spawn
-  if (levelData.layers.player && levelData.layers.player[0]) {
-    ctx.globalAlpha = 1.0;
-    const p = levelData.layers.player[0];
-    ctx.fillStyle = '#00FF00';
-    ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
-    ctx.strokeStyle = '#00FF00';
-    ctx.strokeRect(p.x - 8, p.y - 8, 16, 16);
-  }
-
-  // Grid overlay for active layer
+  // Use the visible viewport so the same grid extends beyond the loaded level.
+  const left = camera.x - w / (2 * camera.zoom);
+  const right = camera.x + w / (2 * camera.zoom);
+  const top = camera.y - h / (2 * camera.zoom);
+  const bottom = camera.y + h / (2 * camera.zoom);
   ctx.globalAlpha = 0.15;
   ctx.strokeStyle = '#FCBF49';
   ctx.lineWidth = 0.5 / camera.zoom;
-  if (levelData.bounds) {
-    const b = levelData.bounds;
-    for (let x = b.minX - TILE; x <= b.maxX + TILE; x += TILE) {
-      ctx.beginPath();
-      ctx.moveTo(x - 8, b.minY - TILE);
-      ctx.lineTo(x - 8, b.maxY + TILE);
-      ctx.stroke();
-    }
-    for (let y = b.minY - TILE; y <= b.maxY + TILE; y += TILE) {
-      ctx.beginPath();
-      ctx.moveTo(b.minX - TILE, y - 8);
-      ctx.lineTo(b.maxX + TILE, y - 8);
-      ctx.stroke();
-    }
+  ctx.beginPath();
+  for (let x = Math.round(left / TILE) * TILE - TILE / 2; x <= right; x += TILE) {
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, bottom);
   }
+  for (let y = Math.round(top / TILE) * TILE - TILE / 2; y <= bottom; y += TILE) {
+    ctx.moveTo(left, y);
+    ctx.lineTo(right, y);
+  }
+  ctx.stroke();
 
   ctx.restore();
 }
@@ -539,15 +625,20 @@ function placeTile(sx, sy) {
   const world = screenToWorld(sx, sy);
   const snapped = snapToGrid(world.x, world.y);
 
-  // Remove existing tile at this position
-  const idx = findTileAt(activeLayer, snapped.x, snapped.y);
-  if (idx >= 0) {
-    levelData.layers[activeLayer].splice(idx, 1);
-  }
-
-  const obj = { x: snapped.x, y: snapped.y, type: selectedType };
+  const obj = { ...snapped, type: selectedType };
   if (rotation !== 0) obj.rotation = rotation;
-  levelData.layers[activeLayer].push(obj);
+  if (valueLabels[selectedType]) {
+    obj.text = tileValue.value.trim();
+    if (!obj.text || (selectedType === 'Tile_Timer' && !(Number.isSafeInteger(Number(obj.text)) && Number(obj.text) > 0))) {
+      status.textContent = `Enter ${valueLabels[selectedType].toLowerCase()} before painting`;
+      return;
+    }
+  }
+  const objects = levelData.layers[activeLayer];
+  if (activeLayer === 'player') objects.length = 0;
+  const idx = findTileAt(activeLayer, snapped.x, snapped.y);
+  if (idx >= 0) objects[idx] = obj;
+  else objects.push(obj);
   render();
 }
 
@@ -573,6 +664,7 @@ function pickTile(sx, sy) {
     const obj = levelData.layers[activeLayer][idx];
     selectedType = obj.type;
     rotation = obj.rotation || 0;
+    tileValue.value = obj.text || '';
     status.textContent = `Picked: ${obj.type} rot=${rotation}`;
     buildPalette();
   }
@@ -626,7 +718,7 @@ canvas.addEventListener('mousemove', (e) => {
   let info = `(${snapped.x}, ${snapped.y})`;
   if (levelData) {
     // Check all layers for tile at position
-    for (const layer of ['floors', 'walls', 'furniture', 'items', 'enemies']) {
+    for (const layer of Object.keys(TILE_TYPES)) {
       const idx = findTileAt(layer, snapped.x, snapped.y);
       if (idx >= 0) {
         const obj = levelData.layers[layer][idx];
@@ -636,10 +728,10 @@ canvas.addEventListener('mousemove', (e) => {
     }
   }
   if (selectedType) info += ` | Selected: ${selectedType}`;
-  status.textContent = info;
+  document.getElementById("coords").textContent = info;
 });
 
-canvas.addEventListener('mouseup', () => {
+window.addEventListener('mouseup', () => {
   isDragging = false;
   isPanning = false;
 });
@@ -653,6 +745,7 @@ canvas.addEventListener('wheel', (e) => {
 
 // Space for pan
 window.addEventListener('keydown', (e) => {
+  if (e.target === tileValue) return;
   if (e.code === 'Space') { spaceDown = true; canvas.style.cursor = 'grab'; e.preventDefault(); }
 });
 window.addEventListener('keyup', (e) => {
@@ -661,6 +754,7 @@ window.addEventListener('keyup', (e) => {
 
 // Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
+  if (e.target === tileValue) return;
   if (e.key === 'r' || e.key === 'R') {
     rotation = (rotation + 90) % 360;
     status.textContent = `Rotation: ${rotation}`;
@@ -687,7 +781,7 @@ async function init() {
   resize();
   status.textContent = 'Loading textures...';
   await loadTextures();
-  status.textContent = 'Ready - select a level and click LOAD';
+  if (!loadedName && !loadRequest) status.textContent = 'Select a level and click LOAD';
   buildPalette();
   render();
 }

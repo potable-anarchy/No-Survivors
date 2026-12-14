@@ -11,6 +11,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
+        phaser: resolve(__dirname, 'phaser.html'),
         editor: resolve(__dirname, 'editor.html'),
       },
     },

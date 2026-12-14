@@ -1,6 +1,8 @@
-import { Plugin } from 'vite';
-import { writeFileSync } from 'fs';
-import { resolve } from 'path';
+import type { Plugin } from 'vite';
+import { randomUUID } from 'node:crypto';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parseLevel } from '../src/utils/LevelParser';
 
 export function saveLevelPlugin(): Plugin {
   return {
@@ -14,27 +16,34 @@ export function saveLevelPlugin(): Plugin {
         }
 
         let body = '';
-        req.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+        req.setEncoding('utf8');
+        req.on('data', chunk => { body += chunk; });
         req.on('end', () => {
+          let name: string;
+          let contents: string;
           try {
-            const { name, data } = JSON.parse(body);
-            if (!name || !data) {
-              res.statusCode = 400;
-              res.end('Missing name or data');
-              return;
+            const request = JSON.parse(body);
+            const data = parseLevel(request.data);
+            name = request.name;
+            if (typeof name !== 'string' || !/^[\w -]+$/.test(name) || name !== data.name) {
+              throw new Error('Save name must match the loaded level');
             }
-
-            // Sanitize filename
-            const safe = name.replace(/[^a-zA-Z0-9 _-]/g, '');
-            const outPath = resolve(__dirname, '..', 'public', 'assets', 'levels', `${safe}.json`);
-            const compact = JSON.stringify(data, null, 0).replace(/,"/g, ',"');
-            writeFileSync(outPath, JSON.stringify(data));
-
-            console.log(`Saved level: ${outPath}`);
-            res.statusCode = 200;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ ok: true, path: outPath }));
+            contents = JSON.stringify(data);
           } catch (err) {
+            res.statusCode = 400;
+            res.end(String(err));
+            return;
+          }
+
+          const target = resolve(server.config.publicDir, 'assets', 'levels', name + '.json');
+          const temp = target + '.' + randomUUID() + '.tmp';
+          try {
+            writeFileSync(temp, contents);
+            renameSync(temp, target);
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ ok: true }));
+          } catch (err) {
+            rmSync(temp, { force: true });
             res.statusCode = 500;
             res.end(String(err));
           }
