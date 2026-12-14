@@ -1,238 +1,106 @@
-# **No Survivors**  
+# No Survivors
 
-## Play No Survivors
+**[Play in your browser](https://potable-anarchy.github.io/No-Survivors/)** · [Level editor](https://potable-anarchy.github.io/No-Survivors/editor.html) · [Run on desktop](#run-on-desktop) · [Release notes](CHANGELOG.md)
 
-The desktop game and web app use one Rust simulation and pixel renderer. Both include the six original maps, artwork and 16 sound effects. The design document below describes the wider concept, including features beyond the playable Fusion prototype.
+One hit ends your run. Clear the guards before the clock runs out, break through cover, and search the furniture for keys and extra time. The desktop game and browser version share the same Rust simulation and pixel renderer.
 
-### Desktop
+[![Play No Survivors — six missions on the city skyline](docs/mission-select.png)](https://potable-anarchy.github.io/No-Survivors/)
 
-Use a current stable Rust toolchain and Python 3.9 or later. On Debian or Ubuntu, install `libasound2-dev` for native audio. Run from the repository root.
+## First run
+
+Start with **Tutorial** and follow the signs to the final room. Release the mouse button between shots to refill your ammo. Each clock pickup adds 15 seconds. For a short first combat mission, try **Hotel**.
+
+| Mission | Guards | Starting time | Goal |
+| --- | ---: | ---: | --- |
+| Tutorial | 18 | 6:40 | Reach the final sign |
+| Alley | 65 | 1:00 | Clear all guards |
+| Hotel | 6 | 1:00 | Clear all guards |
+| Maze | 53 | 1:00 | Clear all guards |
+| Diner | 41 | 1:00 | Clear all guards |
+| Big Run | 0 | 1:00 | Practice movement and explore until time expires |
+
+### Controls
+
+| Action | Keyboard and mouse |
+| --- | --- |
+| Select a mission | Click, or use ↑ / ↓ and Enter |
+| Move | WASD or arrow keys |
+| Aim and fire | Move the mouse and hold left click |
+| Pause or resume | P |
+| Restart | R |
+| Return to mission select | Esc |
+| Mute or unmute | M |
+| Toggle fullscreen | F |
+
+On a touchscreen, drag on the left to move and on the right to aim and fire. Lift your right thumb to recharge. The web game pauses when the tab loses focus.
+
+## Make a level
+
+1. Open the [level editor](https://potable-anarchy.github.io/No-Survivors/editor.html), choose an existing map and click **Load**.
+2. Choose a layer and tile. Click or drag to paint. Keep one player start on an open floor tile. To connect two teleporters, give them the same unique pair name.
+3. Click **Test** to play a snapshot in a new tab. Allow pop-ups if the tab doesn't open. Return to the editor and test again after each change.
+4. Click **Export** to download your JSON file before leaving the page. The public editor keeps changes in the current tab only.
+
+Use **P** to paint, **E** to erase, **I** or right-click to pick a tile, and **R** to rotate it. Scroll to zoom. Hold Shift or Space while dragging to pan.
+
+## Run on desktop
+
+From the repository root, use current stable Rust and Python 3.9 or later. On Debian or Ubuntu, install `libasound2-dev` for native audio.
 
 ```sh
 cargo run --release --locked
 ```
 
-On macOS, `./tools/package-mac.sh` packages the release build as `target/No Survivors.app`. You can move the app anywhere and play offline. The signature is local and ad hoc.
-
-You can also open an original Fusion level or a JSON export from the web editor.
+The executable includes the maps, sprites and audio for offline play. To open a particular map, pass its original Fusion array or an exported JSON file as the first argument.
 
 ```sh
 cargo run --release --locked -- "levels/Tutorial Level.arr"
 cargo run --release --locked -- "browser/public/assets/levels/hotel.json"
 ```
 
-### Web app and editor
+### Package a Mac app
 
-Use Node 20 or later alongside Rust and Python.
+```sh
+cargo build --release --locked
+./tools/package-mac.sh
+```
+
+Open `target/No Survivors.app` in Finder. The script creates an ad hoc signed bundle for the build machine's architecture. You can move it out of `target/` to keep it across clean builds.
+
+## Run the web app locally
+
+Install Node.js 20 or later alongside Rust and Python. Run these commands from the repository root.
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cd browser
-npm ci
-npm run dev
+npm --prefix browser ci
+npm --prefix browser run dev
 ```
 
-Open **Level Editor**, choose a map and click **Load**. **Test** opens the current layout in a separate game tab without changing any files. **Export** downloads a JSON file. **Save** is available on the development server and overwrites the selected browser JSON. It leaves the original `.arr` untouched.
+Vite serves the game at `/` and the editor at `/editor.html`. After editing Rust or a bundled level, run `npm --prefix browser run wasm` and refresh the game. **Test** in the editor previews an unsaved map immediately.
 
-Run `npm run wasm` and refresh after changing Rust or saving a map to update the embedded browser levels. Use `npm run build` to produce the static site in `browser/dist/` and `npm run preview` to serve it. The earlier Phaser version remains available at `phaser.html`.
+The development server also offers **Save**, which replaces the selected JSON file in `browser/public/assets/levels/`. The original `.arr` stays untouched. Export custom maps separately to keep the bundled files in sync. The parity test fails if a bundled JSON map differs from its original.
 
-### Controls and goals
-
-| Action | Input |
-| --- | --- |
-| Pick a mission | Click, or use ↑ and ↓ then Enter |
-| Move | WASD or arrow keys |
-| Aim and fire | Mouse and left click. Release to recharge |
-| Pause or resume | P |
-| Restart or return to menu | R or Esc |
-| Mute or toggle fullscreen | M or F |
-
-On a touch screen, drag on the left to move and on the right to aim and fire. Tap the on-screen buttons to pause, retry or leave.
-
-Follow the signs to finish the tutorial. In Alley, Hotel, Maze and Diner, clear the guards before time runs out. Big Run has no guards in its original array and runs as timed practice. The port adds a completion screen for combat and training. A time pickup adds 15 seconds, following the tutorial text. Hotel's three unpaired teleporter labels have no destinations in the source and remain inactive.
-
-### Sources and verification
-
-- `source/NoSurvivors.mfa` contains the original Fusion project. The build reads `editor/GameOffEditor.dat` with `tools/extract_game.py` to recover the playable graphics, hot spots, animation references and audio. The web editor also supplies its tree sprite.
-- Native builds read the bundled `levels/*.arr` arrays. WebAssembly embeds the smaller JSON exports. The parity test compares every placement, rotation and text field. Running `python3 tools/convert_levels.py` regenerates all six JSON files and replaces edits, so export custom work first.
-- Gameplay advances at 60 ticks per second. Movement, collision and guard routing are Rust implementations of Fusion behavior. The original editor and Windows release are described in the design document below.
-
-From the repository root, run the following checks after installing the web dependencies and Rust target.
+### Test and publish
 
 ```sh
 cargo test --locked
 python3 -B -m unittest discover -s tools -p 'test_*.py'
 npm --prefix browser test
 npm --prefix browser run build
+npm --prefix browser run preview
 ```
 
----
+The build writes the static site to `browser/dist/`. The [Pages workflow](.github/workflows/deploy.yml) tests and publishes that directory on pushes to `main`. Check [deployment status](https://github.com/potable-anarchy/No-Survivors/actions/workflows/deploy.yml) if the live game hasn't updated.
 
-## Original design document
+### Where the game data comes from
 
-*Created By:*
-- Ryan Elwood
-- Brad Dougherty
-- James Lamping
-- Michael Yon-Stark
+- Native builds read [the original Fusion arrays](levels/). WebAssembly embeds [the JSON conversions](browser/public/assets/levels/). Tests compare every placement, rotation and text field.
+- Run `python3 tools/convert_levels.py` to regenerate all six browser maps. This overwrites any local edits to those JSON files.
+- [The asset extractor](tools/extract_game.py) reads the compiled Fusion data in `editor/GameOffEditor.dat` at build time. It recovers the gameplay sprites, their rotation points and 16 sound effects.
 
----
+## Credits and history
 
-## **Introduction**
+Created by **Ryan Elwood, Brad Dougherty, James Lamping and Michael Yon-Stark**.
 
-### **Game Summary Pitch**  
-_No Survivors_ is a top-down action game where players take on the role of a hardened, resourceful ex-special forces operator turned drifter. Set in a dystopian urban sprawl rife with corruption, crime, and greed, the player fights through chaotic levels, scavenging for survival while taking down black-market kingpins and dismantling their operations.
-
----
-
-## **Game Overview**
-
-### **Inspiration**  
-_No Survivors_ draws inspiration from the fast-paced action of *Hotline Miami* and the strategic chaos of speed-running. The game emphasizes resourcefulness, improvisation, and gritty urban environments, setting it apart with its dynamic economy and destructible environments.
-
----
-
-### **Player Experience**  
-Players dive into the high-stakes, high-chaos life of a one-man war against crime. Through quick reflexes, tactical decision-making, and improvisation, they must complete missions, scavenge resources, and survive in a volatile world.
-
----
-
-## **How to Play**
-
-To run the game:
-1. **Download the release** from **[this link](https://github.com/potable-anarchy/No-Survivors/releases)**.
-2. Launch `GameOffEditor.exe`.
-3. Click "Load" and select the level you wish to play (levels are located in the "levels" directory).
-4. Click "Test" to start playing.
-
-*Note: The game is still in pre-alpha, and the final client is not yet ready. Stay tuned for updates!*
-
-For detailed gameplay instructions, consult the **[Game Manual](Game%20Manual.pdf)**.
-
----
-
-### **Platform**  
-- PC (Windows)
-- Mac (Whisky)
-- Linux (Wine)
-
----
-
-### **Development Software**  
-- **Game Engine**: Clickteam Fusion (for rapid prototyping and user-friendly level editor).  
-- **Graphics**: Aseprite (for creating assets and sprite sheets).  
-- **Audio**: Royalty-free tracks for sound production.  
-
----
-
-### **Genre**  
-Top-down action game with strategic and improvisational elements.
-
----
-
-### **Target Audience**  
-Players who enjoy fast-paced action games with a gritty, dystopian tone. Perfect for fans of retro aesthetics, chaotic gameplay, and strategic decision-making.
-
----
-
-## **Concept**
-
-### **Gameplay Overview**  
-Players control a former special forces operator turned drifter, embarking on shadowy missions to dismantle a criminal empire. Success depends on scavenging resources, adapting to dynamic situations, and manipulating the volatile underworld economy.
-
----
-
-### **Theme Interpretation ("Resourcefulness")**  
-Resourcefulness is central to the game’s design. Players must scavenge weapons, adapt to their environment, and make every decision count as they navigate increasingly complex challenges.
-
----
-
-## **Primary Mechanics**
-
-### **Core Mechanics**
-1. **Job Selection**  
-   Players choose contracts from in-game emails. Objectives include assassination, destruction, and scavenging missions, often tied to time limits and collateral damage bonuses.
-
-2. **Scavenging Mechanics**  
-   Players must adapt to their environment by using weapons tailored to the situation. Need crowd control? Use an SMG. Prefer stealth? Equip the silenced pistol.
-
-3. **Time-Limited Objectives**  
-   Missions often impose a countdown, forcing players to act quickly and weigh risk vs. reward.
-
----
-
-## **Secondary Mechanics**
-
-1. **Destructible Environments**  
-   Breakable walls, furniture, and objects create dynamic combat and exploration opportunities.  
-
-2. **Collateral Damage Bonuses**  
-   Players earn rewards for causing chaos, provided they stay within mission-specific limits.  
-
-3. **Emergent Rivalries**  
-   NPCs react dynamically to player actions, escalating missions or complicating future encounters.
-
----
-
-## **Art and Audio**
-
-### **Art Style**  
-- Four-color pixel art with a gritty, retro aesthetic.  
-- Minimalistic, expressive characters and chaotic, urban-inspired environments.  
-
-### **Audio**  
-- **Music**: Dark, rhythmic beats complement the game’s underground vibe.  
-- **Sound Effects**: Explosions, gunfire, item pickups, and environmental destruction enhance immersion.  
-
----
-
-## **Game Experience**
-
-### **UI**  
-- Simple, retro-inspired menus with clear mission details, market updates, and player stats.
-
-### **Controls**  
-- **Keyboard**: WASD for movement and mouse for aiming and shooting.  
-
----
-
-## **Story**
-
-### **Protagonist: The Saint** *(Placeholder Name)*  
-A former special forces operative turned drifter, "The Saint" survives by using their military expertise to dismantle corruption and crime. Living off scavenged resources, they aim to make the world a little less broken, one mission at a time.
-
-### **Levels**  
-
-1. **Tutorial**  
-Learn the basics of movement, aiming, and combat in this introductory level. Navigate through a simulated environment designed to prepare you for the chaos of the real missions. Practice your skills and prepare for the challenges ahead.
-
-2. **Alley**  
-Trapped in a gritty urban corner, you face a barricade swarming with agents ready to take you down. Will you charge headfirst into the chaos, sneak through the shadowy alleyways to pick off stragglers, or blow through walls to uncover hidden secrets and flank your enemies? With dynamic routes, destructible environments, and endless tactical possibilities, “Alley” challenges you to think fast, adapt, and dominate. How will you survive?
-
-3. **Hotel**  
-Crash through the front doors of this seedy hotel and face off against the desk staff and their heavily-armed “management.” Clear out the lobby of loitering goons before deciding your next move. Will you search the basement for a hidden key or head upstairs to uncover the shady dealings happening behind closed doors? With multiple floors of enemies and chaos, your mission is clear: leave no one standing. Take them ALL out.
-
-4. **Maze**  
-Enter the claustrophobic corridors of a sprawling indoor labyrinth, where every room feels like a trap. Enemies lurk around corners, waiting to ambush, while hidden keys and valuable loot tempt you deeper into the maze. Blast through walls to reveal shortcuts or uncover deadly surprises. With no clear path and danger in every direction, “Maze” challenges you to outwit your opponents, navigate the twisting halls, and fight your way to freedom. Will you conquer the chaos or become another victim of the maze?
-
-
----
-
-## **Development Timeline**
-
-### **Week 1: Setup**  
-- Finalize core mechanics and scavenging rules.  
-- Build the level editor framework.  
-
-### **Week 2: Prototype**  
-- Implement core gameplay systems, including scavenging, job selection, and basic combat.  
-
-### **Week 3: Level Creation**  
-- Design, refine, and test levels using the editor.  
-- Add destructible environments and dynamic mission effects.  
-
-### **Week 4: Polish and Submission**  
-- Finalize art, sound, and gameplay balance.  
-- Conduct final playtesting and submit by December 1.
-
----
+[Original design document](docs/original-design.md) · [Game manual](Game%20Manual.pdf) · [Fusion project](source/NoSurvivors.mfa) · [Earlier Phaser version](https://potable-anarchy.github.io/No-Survivors/phaser.html)
