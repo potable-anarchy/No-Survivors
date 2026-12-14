@@ -1,13 +1,23 @@
 use crate::{
     art::{Canvas, CREAM, GOLD, INK, RED},
     game::{Game, Outcome},
+    input::{MENU, NEW_MAP},
     map::{center, grid},
+    menu::{dialog_buttons, dialog_click},
     weapon::Weapon,
 };
 use glam::{ivec2, vec2, Vec2};
 
 impl Canvas {
-    pub(crate) fn play(&mut self, g: &Game, aim: Vec2, mouse: Vec2, paused: bool, touch: bool) {
+    pub(crate) fn play(
+        &mut self,
+        g: &Game,
+        aim: Vec2,
+        mouse: Vec2,
+        paused: bool,
+        touch: bool,
+        seed: Option<u32>,
+    ) {
         let (w, h) = (self.w, self.h);
         let mid = vec2((w / 2) as f32, (h / 2) as f32);
         let offset = mid - g.player.round();
@@ -80,9 +90,9 @@ impl Canvas {
                 }
             }
         }
-        self.hud(g, touch);
+        self.hud(g, touch, seed);
         if paused || g.outcome.is_some() {
-            self.dialog(g, mouse);
+            self.dialog(g, mouse, seed, touch);
         } else {
             self.sprite(151, mid + aim, 0.);
         }
@@ -98,7 +108,7 @@ impl Canvas {
         }
     }
 
-    fn hud(&mut self, g: &Game, touch: bool) {
+    fn hud(&mut self, g: &Game, touch: bool, seed: Option<u32>) {
         let w = self.w;
         let stats = g.gun.weapon.profile();
         self.rect(6, 6, 94, 24, INK);
@@ -116,14 +126,20 @@ impl Canvas {
         let width = (clock.len() * 12 + 10) as i32;
         self.rect((w - width) / 2, 6, width, 24, INK);
         self.centered(11, &clock, if t <= 10 { RED } else { GOLD }, 2);
-        self.rect(w - 101, 6, 95, 24, INK);
+        let panel = if seed.is_some() { 100 } else { 95 };
+        let left = w - panel - 6;
+        self.rect(left, 6, panel, 24, INK);
         let status = if g.guards.is_empty() {
             "PRACTICE".into()
         } else {
             format!("KILLS {}/{}", g.kills, g.guards.len())
         };
-        self.text(w - 96, 10, &status, CREAM, 1);
-        self.text(w - 96, 20, &format!("KEYS  {}", g.keys), GOLD, 1);
+        self.text(left + 5, 10, &status, CREAM, 1);
+        let detail = match seed {
+            Some(n) => format!("SEED {n}"),
+            None => format!("KEYS  {}", g.keys),
+        };
+        self.text(left + 5, 20, &detail, GOLD, 1);
         if !g.message.is_empty() {
             let cap = ((w - 42) / 6).min(65) as usize;
             let mut lines = vec![String::new()];
@@ -156,7 +172,7 @@ impl Canvas {
         }
     }
 
-    fn dialog(&mut self, g: &Game, mouse: Vec2) {
+    fn dialog(&mut self, g: &Game, mouse: Vec2, seed: Option<u32>, touch: bool) {
         for px in self.pixels.as_chunks_mut::<4>().0 {
             for channel in &mut px[..3] {
                 *channel /= 3;
@@ -184,17 +200,29 @@ impl Canvas {
             CREAM,
             1,
         );
-        let first = if g.outcome.is_some() {
-            "RETRY"
-        } else {
-            "RESUME"
-        };
-        for (left, text) in [(x - 78, first), (x + 3, "MENU")] {
-            let hover = (left..left + 75).contains(&(mouse.x as i32))
-                && (y + 12..y + 34).contains(&(mouse.y as i32));
+        if let Some(n) = seed {
+            self.centered(y - 2, &format!("SEED {n}"), GOLD, 1);
+        }
+        let hovered = dialog_click(mouse - vec2(x as f32, y as f32), seed.is_some());
+        for &(offset, action) in dialog_buttons(seed.is_some()) {
+            let text = match action {
+                NEW_MAP => "NEW MAP",
+                MENU => "MENU",
+                _ if g.outcome.is_some() => "RETRY",
+                _ => "RESUME",
+            };
+            let left = x + offset;
+            let hover = hovered == action;
             self.rect(left, y + 12, 75, 22, if hover { CREAM } else { GOLD });
             self.text(left + 38 - 3 * text.len() as i32, y + 20, text, INK, 1);
         }
-        self.centered(y + 40, "ENTER  SELECT    ESC  MENU", CREAM, 1);
+        if !touch {
+            let hint = if seed.is_some() {
+                "R  RETRY    N  NEW MAP    ESC  MENU"
+            } else {
+                "ENTER  SELECT    ESC  MENU"
+            };
+            self.centered(y + 40, hint, CREAM, 1);
+        }
     }
 }

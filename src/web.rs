@@ -19,6 +19,20 @@ pub extern "C" fn mode() -> u32 {
     APP.with_borrow(App::mode)
 }
 #[no_mangle]
+pub extern "C" fn init_seed(seed: u32, play: bool) {
+    APP.with_borrow_mut(|app| {
+        app.set_next_seed(seed);
+        if play {
+            app.new_map();
+        }
+    });
+}
+#[no_mangle]
+pub extern "C" fn active_seed() -> f64 {
+    // All u32 seeds and the "no seed" sentinel fit in a JS number.
+    APP.with_borrow(|app| app.active_seed.map_or(-1., f64::from))
+}
+#[no_mangle]
 pub extern "C" fn actions() -> u32 {
     APP.with_borrow(|a| a.actions)
 }
@@ -44,6 +58,17 @@ pub extern "C" fn input_buffer(len: usize) -> *mut u8 {
         data.resize(len, 0);
         data.as_mut_ptr()
     })
+}
+#[no_mangle]
+pub extern "C" fn generate_json(seed: u32) -> *const u8 {
+    BUFFER.with_borrow_mut(|data| {
+        *data = crate::generator::generate(seed).to_json();
+        data.as_ptr()
+    })
+}
+#[no_mangle]
+pub extern "C" fn json_len() -> usize {
+    BUFFER.with_borrow(Vec::len)
 }
 #[no_mangle]
 pub extern "C" fn play_custom() -> bool {

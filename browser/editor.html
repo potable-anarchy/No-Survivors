@@ -27,7 +27,7 @@ body { background: #111; color: #FCBF49; font-family: monospace; display: flex; 
   flex-direction: column;
   gap: 4px;
 }
-#controls select, #controls button {
+#controls select, #controls button, #seed {
   background: #003049;
   color: #FCBF49;
   border: 1px solid #F77F00;
@@ -39,6 +39,9 @@ body { background: #111; color: #FCBF49; font-family: monospace; display: flex; 
 #controls button:hover { background: #F77F00; color: #003049; }
 #controls button:disabled { opacity: 0.55; cursor: default; }
 #controls button { flex: 1; padding-inline: 4px; }
+#generator { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+#seed { width: 110px; cursor: text; }
+#seed::placeholder { color: #ffe3a6; }
 
 #layers {
   padding: 8px;
@@ -128,6 +131,11 @@ body { background: #111; color: #FCBF49; font-family: monospace; display: flex; 
       <button id="btn-save" hidden disabled>SAVE</button>
       <button id="btn-export" disabled>EXPORT</button>
     </div>
+    <form id="generator">
+      <label for="seed">Seed</label>
+      <input id="seed" inputmode="numeric" autocomplete="off" placeholder="Random" />
+      <button id="btn-generate" type="submit">GENERATE</button>
+    </form>
     <output id="loaded-name"></output>
   </div>
   <div id="layers">
@@ -333,6 +341,7 @@ for (const name of LEVELS) {
 const saveButton = document.getElementById('btn-save');
 const testButton = document.getElementById('btn-test');
 const exportButton = document.getElementById('btn-export');
+const seedInput = document.getElementById('seed');
 const property = document.getElementById('property');
 const tileValue = document.getElementById('tile-value');
 const valueLabels = {
@@ -341,31 +350,65 @@ const valueLabels = {
   Tile_Timer: 'Time limit (seconds)',
 };
 let loadedName = '';
+let generated = false;
 let loadRequest;
 let saving = false;
-saveButton.hidden = !import.meta.env.DEV;
 
 function updateButtons() {
-  saveButton.disabled = !loadedName || !!loadRequest || saving;
+  saveButton.hidden = !import.meta.env.DEV || generated;
+  saveButton.disabled = saveButton.hidden || !loadedName || !!loadRequest || saving;
   exportButton.disabled = !loadedName || !!loadRequest;
   testButton.disabled = exportButton.disabled;
 }
+updateButtons();
 
-async function openLevel(name) {
+let generator;
+async function loadGenerator() {
+  const response = await fetch('./game.wasm');
+  if (!response.ok) throw new Error(`Cannot load the generator (HTTP ${response.status})`);
+  const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
+  return instance.exports;
+}
+
+async function generateLevel(seed, signal) {
+  // The module is shared across requests. Superseding a level request should
+  // cancel only its use of the generator, not another request's download.
+  generator ??= loadGenerator().catch(error => {
+    generator = undefined;
+    throw error;
+  });
+  const game = await generator;
+  if (signal.aborted) return;
+  const ptr = game.generate_json(seed);
+  const length = game.json_len();
+  if (!length) throw new Error('No map was generated');
+  const bytes = new Uint8Array(game.memory.buffer, ptr, length);
+  return parseLevel(JSON.parse(new TextDecoder().decode(bytes)));
+}
+
+async function openLevel(name, seed) {
   loadRequest?.abort();
   const request = new AbortController();
   loadRequest = request;
   updateButtons();
-  status.textContent = `Loading ${name}…`;
+  const generating = seed !== undefined;
+  status.textContent = generating ? `Generating seed ${seed}…` : `Loading ${name}…`;
   try {
-    const data = await loadLevel(name, request.signal);
+    const data = generating
+      ? await generateLevel(seed, request.signal)
+      : await loadLevel(name, request.signal);
     if (loadRequest !== request) return;
     levelData = data;
+    generated = generating;
     loadedName = name;
     document.getElementById('loaded-name').textContent = `Editing ${name}`;
     const { minX, maxX, minY, maxY } = data.bounds;
     camera.x = (minX + maxX) / 2;
     camera.y = (minY + maxY) / 2;
+    if (generated) {
+      camera.zoom = Math.max(0.5, Math.min(2,
+        canvas.width / (maxX - minX + 4 * TILE), canvas.height / (maxY - minY + 4 * TILE)));
+    }
     status.textContent = `Loaded ${name}`;
     render();
   } catch (err) {
@@ -379,6 +422,16 @@ async function openLevel(name) {
 }
 
 document.getElementById('btn-load').onclick = () => openLevel(levelSelect.value);
+document.getElementById('generator').onsubmit = event => {
+  event.preventDefault();
+  const input = seedInput.value.trim();
+  if (input && (!/^\d+$/.test(input) || Number(input) > 4294967295)) {
+    status.textContent = 'Enter a seed from 0 to 4294967295 or leave it blank for a random map.';
+    return;
+  }
+  const seed = input ? Number(input) : crypto.getRandomValues(new Uint32Array(1))[0];
+  openLevel(`Seed ${seed}`, seed);
+};
 
 function serializeLevel() {
   // Bounds are tile centers, including objects placed beyond the original map.
@@ -745,7 +798,7 @@ canvas.addEventListener('wheel', (e) => {
 
 // Space for pan
 window.addEventListener('keydown', (e) => {
-  if (e.target === tileValue) return;
+  if (e.target === tileValue || e.target === seedInput) return;
   if (e.code === 'Space') { spaceDown = true; canvas.style.cursor = 'grab'; e.preventDefault(); }
 });
 window.addEventListener('keyup', (e) => {
@@ -754,7 +807,7 @@ window.addEventListener('keyup', (e) => {
 
 // Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
-  if (e.target === tileValue) return;
+  if (e.target === tileValue || e.target === seedInput) return;
   if (e.key === 'r' || e.key === 'R') {
     rotation = (rotation + 90) % 360;
     status.textContent = `Rotation: ${rotation}`;
@@ -781,7 +834,7 @@ async function init() {
   resize();
   status.textContent = 'Loading textures...';
   await loadTextures();
-  if (!loadedName && !loadRequest) status.textContent = 'Select a level and click LOAD';
+  if (!loadedName && !loadRequest) status.textContent = 'Load a level or generate a map';
   buildPalette();
   render();
 }

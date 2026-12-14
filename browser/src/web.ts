@@ -3,6 +3,8 @@ interface Game {
   memory: WebAssembly.Memory;
   frame(dt: number, width: number, height: number, buttons: number, x: number, y: number): number;
   mode(): number;
+  init_seed(seed: number, play: number): void;
+  active_seed(): number;
   actions(): number;
   sounds(): number;
   wav(id: number): number;
@@ -15,11 +17,12 @@ interface Game {
 const LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8, FIRE = 16;
 const ENTER = 32, MENU = 64, RETRY = 128, PAUSE = 256;
 const MUTE = 512, FULLSCREEN = 1024, BLUR = 2048, TOUCH_AIM = 4096, TOUCH = 8192;
+const NEW_MAP = 16384;
 const keys: Record<string, number> = {
   KeyA: LEFT, ArrowLeft: LEFT, KeyD: RIGHT, ArrowRight: RIGHT,
   KeyW: UP, ArrowUp: UP, KeyS: DOWN, ArrowDown: DOWN,
   Enter: ENTER, NumpadEnter: ENTER, Escape: MENU, KeyR: RETRY,
-  KeyP: PAUSE, KeyM: MUTE, KeyF: FULLSCREEN,
+  KeyP: PAUSE, KeyM: MUTE, KeyF: FULLSCREEN, KeyN: NEW_MAP,
 };
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
@@ -257,8 +260,15 @@ function resize() {
   canvas.style.height = Math.min(innerHeight, innerWidth * 600 / 320) + 'px';
 }
 
-function testLevel(game: Game) {
-  if (!new URLSearchParams(location.search).has('test')) return;
+function initialLevel(game: Game) {
+  const params = new URLSearchParams(location.search);
+  const seed = params.has('test') ? null : params.get('seed');
+  if (seed !== null && (!/^\d+$/.test(seed) || Number(seed) > 4294967295)) {
+    throw new Error('Enter a seed from 0 to 4294967295.');
+  }
+  game.init_seed(seed === null ? crypto.getRandomValues(new Uint32Array(1))[0] : Number(seed),
+    seed === null ? 0 : 1);
+  if (!params.has('test')) return;
   const json = sessionStorage.getItem('no-survivors:test');
   if (!json) throw new Error('Open a level in the editor and select TEST to preview it.');
   const data = new TextEncoder().encode(json);
@@ -274,7 +284,8 @@ async function start() {
   if (!response.ok) throw new Error(`Cannot load the game (HTTP ${response.status}).`);
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
   const game = instance.exports as unknown as Game;
-  testLevel(game);
+  initialLevel(game);
+  let linkedSeed = game.active_seed();
   const audio = createAudio(game);
   const input = bindInput(game, audio.unlock);
   window.addEventListener('resize', resize);
@@ -301,6 +312,16 @@ async function start() {
         canvas.hidden = false;
       }
       input.syncMode();
+      const seed = game.active_seed();
+      if (seed !== linkedSeed) {
+        // A copied URL should reopen the layout currently on the screen.
+        linkedSeed = seed;
+        const url = new URL(location.href);
+        url.searchParams.delete('test');
+        if (seed < 0) url.searchParams.delete('seed');
+        else url.searchParams.set('seed', String(seed));
+        history.replaceState(null, '', url);
+      }
       const actions = game.actions();
       if (actions & 1) location.assign('./editor.html');
       if (actions & 2) void fullscreen();

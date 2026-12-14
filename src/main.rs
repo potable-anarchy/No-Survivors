@@ -30,6 +30,7 @@ fn buttons() -> u32 {
         (Enter, ENTER),
         (Escape, MENU),
         (R, RETRY),
+        (N, NEW_MAP),
         (P, PAUSE),
         (M, MUTE),
         (F, FULLSCREEN),
@@ -59,14 +60,28 @@ fn load(path: &std::path::Path) -> Result<Level, String> {
 #[macroquad::main(config)]
 async fn main() {
     let mut game = App::default();
-    if let Some(path) = std::env::args_os().nth(1) {
-        match load(path.as_ref()) {
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    game.set_next_seed(time.as_nanos() as u32);
+    let mut args = std::env::args_os().skip(1);
+    match args.next() {
+        Some(flag) if flag == "--seed" => {
+            let Some(seed) = args.next().and_then(|v| v.to_str()?.parse::<u32>().ok()) else {
+                eprintln!("Expected --seed followed by a number from 0 to 4294967295");
+                std::process::exit(1);
+            };
+            game.set_next_seed(seed);
+            game.new_map();
+        }
+        Some(path) => match load(path.as_ref()) {
             Ok(level) => game.start(level),
             Err(e) => {
                 eprintln!("Cannot load {path:?} — {e}");
                 std::process::exit(1);
             }
-        }
+        },
+        None => {}
     }
     let mut audio = vec![];
     for (data, _) in SAMPLES {

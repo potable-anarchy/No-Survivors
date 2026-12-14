@@ -1,5 +1,11 @@
 # No Survivors release notes
 
+## 2026-12-14 — Random missions
+
+- Choose **Random** for a short map with four to seven furnished rooms, or [play seed 42](https://potable-anarchy.github.io/No-Survivors/?seed=42). You start out of sight of the guards and can reach every room without keys or breaking furniture.
+- Retry with **R** or generate another layout with **N** or **New Map**. The timer, completion rules and six original levels are unchanged.
+- Share a browser link or use the same seed on desktop and in the editor. **Generate** lets you edit, test and export the layout as JSON.
+
 ## 2026-12-14 — Rust desktop and WebAssembly
 
 [Play the game](https://potable-anarchy.github.io/No-Survivors/) · [Open the editor](https://potable-anarchy.github.io/No-Survivors/editor.html) · [Desktop instructions](README.md#run-on-desktop) · [Port commit](https://github.com/potable-anarchy/No-Survivors/commit/0091b80668f80fc1d31e4372983a49319599f006)

@@ -11,6 +11,22 @@ fn inside(p: Vec2, x: i32, y: i32, w: i32, h: i32) -> bool {
     p.x >= x as f32 && p.y >= y as f32 && p.x < (x + w) as f32 && p.y < (y + h) as f32
 }
 
+// Offsets from the center of the pause and results panels.
+pub fn dialog_buttons(generated: bool) -> &'static [(i32, u32)] {
+    if generated {
+        &[(-117, ENTER), (-37, NEW_MAP), (43, MENU)]
+    } else {
+        &[(-78, ENTER), (3, MENU)]
+    }
+}
+
+pub fn dialog_click(offset: Vec2, generated: bool) -> u32 {
+    dialog_buttons(generated)
+        .iter()
+        .find(|&&(left, _)| inside(offset, left, 12, 75, 22))
+        .map_or(0, |&(_, action)| action)
+}
+
 impl Canvas {
     fn title(&mut self, x: i32, y: i32) {
         for (line, word) in ["NO", "SURVIVORS"].iter().enumerate() {
@@ -140,12 +156,17 @@ impl App {
                 }
             }
         }
+        let count = MISSIONS.len() + 1;
         let rows = if portrait {
             crate::city::roof(h) + 39
         } else {
-            y + 96
+            y + 88
         };
-        let step = if portrait { (h - rows - 33) / 6 } else { 21 };
+        let step = if portrait {
+            (h - rows - 33) / count as i32
+        } else {
+            20
+        };
         let wide = if portrait {
             216
         } else if w < 400 {
@@ -157,18 +178,19 @@ impl App {
         c.rect(x + 92, rows - 12, wide - 92, 1, 0x834039);
         let old = self.selected;
         if pressed & UP != 0 {
-            self.selected = (old + MISSIONS.len() - 1) % MISSIONS.len();
+            self.selected = (old + count - 1) % count;
         }
         if pressed & DOWN != 0 {
-            self.selected = (old + 1) % MISSIONS.len();
+            self.selected = (old + 1) % count;
         }
-        let over = inside(mouse, x - 5, rows, wide + 8, step * MISSIONS.len() as i32);
+        let over = inside(mouse, x - 5, rows, wide + 8, step * count as i32);
         if over && (click || (mouse != self.previous_mouse && pressed & (UP | DOWN) == 0)) {
             self.selected = ((mouse.y as i32 - rows) / step) as usize;
         }
         let start = pressed & ENTER != 0 || (click && over);
-        for (i, (_, name, _)) in MISSIONS.iter().enumerate() {
-            let top = rows + i as i32 * step + (step - 21) / 2;
+        let names = MISSIONS.iter().map(|m| m.1).chain(["RANDOM"]);
+        for (i, name) in names.enumerate() {
+            let top = rows + i as i32 * step + (step - 20) / 2;
             let active = self.selected == i;
             if active {
                 for j in 0..20 {
@@ -180,13 +202,21 @@ impl App {
                 }
             }
             let color = if active { INK } else { CREAM };
-            c.text(
-                x + 3,
-                top + 6,
-                &format!("0{}", i + 1),
-                if active { 0x883024 } else { 0xe97448 },
-                1,
-            );
+            let accent = if active { 0x883024 } else { 0xe97448 };
+            if i == MISSIONS.len() {
+                c.rect(x + 3, top + 4, 12, 12, accent);
+                for (dx, dy) in [(2, 2), (8, 2), (5, 5), (2, 8), (8, 8)] {
+                    c.rect(
+                        x + 3 + dx,
+                        top + 4 + dy,
+                        2,
+                        2,
+                        if active { GOLD } else { INK },
+                    );
+                }
+            } else {
+                c.text(x + 3, top + 6, &format!("0{}", i + 1), accent, 1);
+            }
             c.text(x + 25, top + 3, name, color, 2);
         }
         if self.selected != old {
@@ -204,7 +234,11 @@ impl App {
         c.centered(h - 16, hints, CREAM, 1);
         if start {
             self.sounds |= Sound::Pickup.bit();
-            self.start(crate::bundled(self.selected));
+            if self.selected == MISSIONS.len() {
+                self.new_map();
+            } else {
+                self.start(crate::bundled(self.selected));
+            }
         }
     }
 }

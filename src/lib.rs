@@ -8,6 +8,7 @@ mod weapon;
 mod city;
 mod font;
 mod game;
+pub mod generator;
 mod menu;
 mod render;
 #[cfg(target_arch = "wasm32")]
@@ -51,6 +52,7 @@ pub mod input {
     pub const BLUR: u32 = 2048;
     pub const TOUCH_AIM: u32 = 4096;
     pub const TOUCH: u32 = 8192;
+    pub const NEW_MAP: u32 = 16384;
 }
 
 // Native uses the original arrays. Web packs the smaller JSON exports,
@@ -87,6 +89,8 @@ pub struct App {
     pub screen: Canvas,
     sky: Canvas,
     run: Option<(Level, Game)>,
+    next_seed: u32,
+    active_seed: Option<u32>,
     selected: usize,
     previous_mouse: Vec2,
     previous: u32,
@@ -111,6 +115,7 @@ impl App {
     }
 
     pub fn start(&mut self, level: Level) {
+        self.active_seed = None;
         let game = Game::new(&level);
         self.run = Some((level, game));
         self.fraction = 0.;
@@ -118,10 +123,22 @@ impl App {
         self.fire_pending = false;
     }
 
+    pub fn set_next_seed(&mut self, seed: u32) {
+        self.next_seed = seed;
+    }
+
+    pub fn new_map(&mut self) {
+        let seed = self.next_seed;
+        self.next_seed = seed.wrapping_add(1);
+        self.start(generator::generate(seed));
+        self.active_seed = Some(seed);
+        self.selected = MISSIONS.len();
+    }
+
     pub fn frame(&mut self, dt: f32, w: i32, h: i32, buttons: u32, mx: f32, my: f32) {
         self.screen.resize(w, h);
         let mouse = vec2(mx, my);
-        let pressed = buttons & !self.previous;
+        let mut pressed = buttons & !self.previous;
         self.previous = buttons;
         self.touch = buttons & TOUCH != 0;
         self.actions = 0;
@@ -134,15 +151,23 @@ impl App {
         if pressed & FULLSCREEN != 0 {
             self.actions |= 2;
         }
+        let mid = vec2((w / 2) as f32, (h / 2) as f32);
+        if self.mode() >= 2 && pressed & FIRE != 0 {
+            pressed |= menu::dialog_click(mouse - mid, self.active_seed.is_some());
+        }
         if pressed & MENU != 0 {
             self.run = None;
+            self.active_seed = None;
         }
         if self.run.is_none() {
             self.menu(mouse, if pressed & MENU != 0 { 0 } else { pressed });
         } else {
+            let fresh = self.active_seed.is_some() && pressed & NEW_MAP != 0;
+            if fresh {
+                self.new_map();
+            }
             let mode = self.mode();
             let (level, g) = self.run.as_mut().unwrap();
-            let mid = vec2((w / 2) as f32, (h / 2) as f32);
             let aim = if self.touch && buttons & TOUCH_AIM == 0 {
                 Vec2::from_angle(g.angle) * 40.
             } else if buttons & TOUCH_AIM != 0 {
@@ -150,13 +175,8 @@ impl App {
             } else {
                 mouse - mid
             };
-            let hit = mouse - mid;
-            let button = mode >= 2 && pressed & FIRE != 0 && (12.0..34.).contains(&hit.y);
-            if button && (3.0..78.).contains(&hit.x) {
-                self.run = None;
-                self.menu(mouse, 0);
-            } else {
-                let confirm = pressed & ENTER != 0 || (button && (-78.0..-3.).contains(&hit.x));
+            if !fresh {
+                let confirm = pressed & ENTER != 0;
                 if pressed & RETRY != 0 || (mode == 3 && confirm) {
                     *g = Game::new(level);
                     self.paused = false;
@@ -181,8 +201,9 @@ impl App {
                         self.fraction -= 1.;
                     }
                 }
-                self.screen.play(g, aim, mouse, self.paused, self.touch);
             }
+            self.screen
+                .play(g, aim, mouse, self.paused, self.touch, self.active_seed);
         }
         if self.muted {
             self.sounds = 0;
@@ -195,6 +216,37 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn random_mission_retries_and_rerolls_only_on_request() {
+        let mut app = App::default();
+        app.set_next_seed(u32::MAX);
+        let key = |app: &mut App, mask| app.frame(1. / 60., 512, 288, mask, 310., 72.);
+        key(&mut app, UP);
+        key(&mut app, ENTER);
+        let initial = generator::generate(u32::MAX);
+        assert!(app.run.as_ref().unwrap().0 == initial);
+        key(&mut app, RIGHT);
+        key(&mut app, RETRY);
+        let (level, g) = app.run.as_ref().unwrap();
+        assert!(*level == initial);
+        assert_eq!((g.tick, g.remaining), (0, 3600));
+        app.run.as_mut().unwrap().1.outcome = Some(game::Outcome::Cleared);
+        key(&mut app, 0);
+        assert_eq!(app.mode(), 3);
+        assert_eq!(app.active_seed, Some(u32::MAX));
+        key(&mut app, NEW_MAP);
+        assert!(app.run.as_ref().unwrap().0 == generator::generate(0));
+        assert_eq!(app.mode(), 1);
+        key(&mut app, NEW_MAP); // Holding the key must not keep generating.
+        assert_eq!(app.active_seed, Some(0));
+        key(&mut app, MENU);
+        key(&mut app, DOWN);
+        key(&mut app, ENTER);
+        key(&mut app, NEW_MAP);
+        assert!(app.run.as_ref().unwrap().0 == bundled(0));
+        assert_eq!(app.active_seed, None);
+    }
 
     #[test]
     fn tutorial_motion_is_independent_of_display_refresh() {

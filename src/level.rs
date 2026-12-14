@@ -1,6 +1,6 @@
 //! Load Fusion's Unicode text arrays and the browser editor's JSON exports.
 use glam::Vec2;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -30,7 +30,25 @@ pub struct Object {
     pub text: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Export {
+    name: String,
+    tile_size: i32,
+    bounds: Bounds,
+    layers: BTreeMap<String, Vec<Placement>>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Bounds {
+    min_x: i32,
+    min_y: i32,
+    max_x: i32,
+    max_y: i32,
+}
+
+#[derive(Deserialize, Serialize)]
 struct Placement {
     #[serde(rename = "type")]
     kind: String,
@@ -38,7 +56,7 @@ struct Placement {
     y: i32,
     #[serde(default)]
     rotation: f32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     text: String,
 }
 
@@ -199,23 +217,54 @@ impl Level {
         layers.finish(name.into())
     }
 
+    /// Export all eight editor layers with bounds measured at tile centers.
+    pub fn to_json(&self) -> Vec<u8> {
+        let l = &self.layers;
+        let mut layers = BTreeMap::new();
+        let mut min = l.player[0].pos.as_ivec2();
+        let mut max = min;
+        for (key, objects) in [
+            ("floors", &l.floors),
+            ("items", &l.items),
+            ("walls", &l.walls),
+            ("furniture", &l.furniture),
+            ("player", &l.player),
+            ("enemies", &l.enemies),
+            ("messages", &l.messages),
+            ("teleporters", &l.teleporters),
+        ] {
+            let placements = objects
+                .iter()
+                .map(|o| {
+                    let pos = o.pos.as_ivec2();
+                    min = min.min(pos);
+                    max = max.max(pos);
+                    Placement {
+                        x: pos.x,
+                        y: pos.y,
+                        kind: o.kind.clone(),
+                        rotation: o.rotation,
+                        text: o.text.clone(),
+                    }
+                })
+                .collect();
+            layers.insert(key.to_owned(), placements);
+        }
+        serde_json::to_vec(&Export {
+            name: self.name.clone(),
+            tile_size: 16,
+            bounds: Bounds {
+                min_x: min.x,
+                min_y: min.y,
+                max_x: max.x,
+                max_y: max.y,
+            },
+            layers,
+        })
+        .expect("editor export contains only JSON-compatible types")
+    }
+
     pub fn from_json(bytes: &[u8]) -> Result<Self, String> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Export {
-            name: String,
-            tile_size: i32,
-            bounds: Bounds,
-            layers: BTreeMap<String, Vec<Placement>>,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Bounds {
-            min_x: i32,
-            min_y: i32,
-            max_x: i32,
-            max_y: i32,
-        }
         let mut file: Export = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         let b = file.bounds;
         if file.tile_size != 16 || b.min_x > b.max_x || b.min_y > b.max_y {
@@ -264,6 +313,21 @@ mod tests {
             let original = Level::from_arr(name, &arr).unwrap();
             assert_eq!(original.layers.enemies.len(), enemies, "{name}");
             assert_eq!(original, Level::from_json(&json).unwrap(), "{name}");
+        }
+    }
+
+    #[test]
+    fn editor_roundtrip_preserves_layers_and_recomputes_center_bounds() {
+        for &(key, _, _) in crate::MISSIONS {
+            let path = format!("browser/public/assets/levels/{key}.json");
+            let bytes = fs::read(path).unwrap();
+            let original = Level::from_json(&bytes).unwrap();
+            let exported = original.to_json();
+            assert_eq!(Level::from_json(&exported).unwrap(), original, "{key}");
+            let bounds = |data: &[u8]| {
+                serde_json::from_slice::<serde_json::Value>(data).unwrap()["bounds"].take()
+            };
+            assert_eq!(bounds(&exported), bounds(&bytes), "{key}");
         }
     }
 

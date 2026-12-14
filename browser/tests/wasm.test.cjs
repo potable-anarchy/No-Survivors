@@ -21,14 +21,14 @@ function game() {
   return { api, frame, load };
 }
 
-test('all six menu choices match their editor previews, restart and return to the menu', () => {
+test('all six original missions match their editor previews, restart and return to the menu', () => {
   const { api, frame } = game();
   const previews = game();
   const names = ['Tutorial Level', 'alley', 'hotel', 'maze2', 'diner', 'Big run'];
   const scenes = new Set();
   for (const [i, name] of names.entries()) {
     frame();
-    frame(16, 80, 132 + 21 * i);
+    frame(16, 80, 125 + 20 * i);
     assert.equal(api.mode(), 1);
     const first = frame();
     scenes.add(first);
@@ -42,6 +42,46 @@ test('all six menu choices match their editor previews, restart and return to th
   }
   assert.equal(scenes.size, names.length);
   assert.equal(previews.load(Buffer.from('{}')), 0);
+});
+
+test('generated JSON, seeded links and Random open the same playable map', () => {
+  const { api, frame } = game();
+  const preview = game();
+  function generated(seed) {
+    const ptr = preview.api.generate_json(seed);
+    return Buffer.from(new Uint8Array(preview.api.memory.buffer, ptr, preview.api.json_len()));
+  }
+  function playfield(instance) {
+    // The right HUD panel shows the seed during Random and keys in a custom map.
+    const ptr = instance.frame(1 / 60, 512, 288, 0, 310, 72);
+    return Buffer.from(new Uint8Array(instance.memory.buffer, ptr + 512 * 30 * 4, 512 * 258 * 4));
+  }
+  for (const seed of [0, 42, 0xffffffff]) {
+    const json = generated(seed);
+    assert.equal(JSON.parse(json).name, 'Seed ' + seed);
+    assert.deepEqual(generated(seed), json);
+    assert.equal(preview.load(json), 1);
+    api.init_seed(seed, 1);
+    assert.equal(api.active_seed(), seed);
+    assert.ok(playfield(api).equals(playfield(preview.api)));
+  }
+  frame(64);
+  assert.equal(api.active_seed(), -1);
+  api.init_seed(42, 0);
+  frame(16, 80, 245);
+  assert.equal(api.active_seed(), 42);
+  const first = frame();
+  frame(4);
+  frame(128);
+  assert.equal(frame(), first);
+  frame(16384);
+  assert.equal(api.active_seed(), 43);
+  assert.notEqual(frame(), first);
+  frame(8192 | 256);
+  assert.equal(api.mode(), 2);
+  frame(8192 | 16, 256, 164);
+  assert.equal(api.active_seed(), 44);
+  assert.equal(api.mode(), 1);
 });
 
 test('keyboard, pause, blur, fire, touch, sound and canvas resize', () => {
